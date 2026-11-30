@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Page, Card, IndexTable, Text, Button, Banner, Badge, Box, EmptyState,
   TextField, Select, InlineStack, BlockStack, Modal, Toast, Checkbox,
@@ -35,6 +35,28 @@ export default function VendorMargins() {
     queryFn: () => getVendorMargins(vendorId),
     enabled: !!vendorId,
   });
+
+  // Summary of every vendor: the row in force today (latest effectiveFrom <= today) + the next scheduled one.
+  const { data: allRows = [], isLoading: allLoading } = useQuery({
+    queryKey: ['vendor-margins', 'all'],
+    queryFn: () => getVendorMargins(),
+  });
+  const summary = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const byVendor = new Map();
+    for (const r of allRows) {
+      if (!byVendor.has(r.vendorId)) byVendor.set(r.vendorId, []);
+      byVendor.get(r.vendorId).push(r);
+    }
+    return [...vendors]
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .map((v) => {
+        const list = (byVendor.get(v.id) || []).sort((a, b) => dateStr(b.effectiveFrom).localeCompare(dateStr(a.effectiveFrom)));
+        const current = list.find((r) => dateStr(r.effectiveFrom) <= today) || null;
+        const upcoming = [...list].reverse().find((r) => dateStr(r.effectiveFrom) > today) || null;
+        return { vendor: v, current, upcoming, count: list.length };
+      });
+  }, [allRows, vendors]);
 
   // Tier thresholds are the vendor's total for the template's whole period, so they only
   // make sense for monthly templates. Warn about this vendor's templates that aren't.
@@ -90,7 +112,7 @@ export default function VendorMargins() {
       <BlockStack gap="400">
         <Card>
           <Select label="Vendor" value={vendorId} onChange={setVendorId}
-            options={[{ label: 'Select a vendor…', value: '' }, ...vendors.map((v) => ({ label: v.name, value: v.id }))]} />
+            options={[{ label: 'All vendors (summary)', value: '' }, ...vendors.map((v) => ({ label: v.name, value: v.id }))]} />
         </Card>
         <Banner tone="info">
           A report uses the row in force at the <b>start of its period</b>, so regenerating an old month never changes when margins change later.
@@ -106,7 +128,26 @@ export default function VendorMargins() {
         )}
         <Card padding="0">
           {!vendorId ? (
-            <EmptyState heading="Pick a vendor" image=""><p>Choose a vendor to see its margin history.</p></EmptyState>
+            <IndexTable
+              resourceName={{ singular: 'vendor', plural: 'vendors' }}
+              itemCount={summary.length}
+              loading={allLoading}
+              selectable={false}
+              headings={[{ title: 'Vendor' }, { title: 'Current margin' }, { title: 'Effective from' }, { title: 'Promo' }, { title: 'Upcoming change' }, { title: 'Settings' }]}
+            >
+              {summary.map(({ vendor, current, upcoming, count }, i) => (
+                <IndexTable.Row id={vendor.id} key={vendor.id} position={i} onClick={() => setVendorId(vendor.id)}>
+                  <IndexTable.Cell><Text as="span" fontWeight="semibold">{vendor.name}</Text></IndexTable.Cell>
+                  <IndexTable.Cell>{current ? describe(current) : <Text as="span" tone="subdued">Not set</Text>}</IndexTable.Cell>
+                  <IndexTable.Cell>{current ? dateStr(current.effectiveFrom) : '—'}</IndexTable.Cell>
+                  <IndexTable.Cell>
+                    {current?.active ? <Badge tone={current.promoMode === 'include' ? 'info' : undefined}>{current.promoMode === 'include' ? 'Include promo' : 'Exclude promo'}</Badge> : '—'}
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>{upcoming ? `${dateStr(upcoming.effectiveFrom)}: ${describe(upcoming)}` : '—'}</IndexTable.Cell>
+                  <IndexTable.Cell>{count}</IndexTable.Cell>
+                </IndexTable.Row>
+              ))}
+            </IndexTable>
           ) : (
             <IndexTable
               resourceName={{ singular: 'setting', plural: 'settings' }}
