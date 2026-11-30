@@ -32,7 +32,7 @@ export default function SalesByVendor() {
   const [locationId, setLocationId] = useState('');
   const [error, setError] = useState(null);
 
-  const { data: vendors = [] } = useQuery({ queryKey: ['vendors', 'all'], queryFn: () => getVendors({ includeHidden: true }) });
+  const { data: vendors = [] } = useQuery({ queryKey: ['vendors', 'active'], queryFn: () => getVendors() });
   const { data: locationsData } = useQuery({ queryKey: ['locations'], queryFn: getLocations });
   const locations = locationsData?.data || [];
 

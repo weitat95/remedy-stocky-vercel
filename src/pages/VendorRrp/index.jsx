@@ -48,8 +48,8 @@ export default function VendorRrp() {
     const [toast, setToast] = useState(null);
 
   const { data: vendors = [] } = useQuery({
-    queryKey: ['vendors', 'all'],
-    queryFn: () => getVendors({ includeHidden: true }),
+    queryKey: ['vendors', 'active'],
+    queryFn: () => getVendors(),
   });
   const vendor = vendors.find((v) => v.name === vendorName) || null;
 

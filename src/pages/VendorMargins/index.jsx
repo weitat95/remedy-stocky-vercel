@@ -29,7 +29,7 @@ export default function VendorMargins() {
   const [formError, setFormError] = useState(null);
   const [toast, setToast] = useState(null);
 
-  const { data: vendors = [] } = useQuery({ queryKey: ['vendors', 'all'], queryFn: () => getVendors({ includeHidden: true }) });
+  const { data: vendors = [] } = useQuery({ queryKey: ['vendors', 'active'], queryFn: () => getVendors() });
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ['vendor-margins', vendorId],
     queryFn: () => getVendorMargins(vendorId),
