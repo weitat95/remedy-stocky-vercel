@@ -27,3 +27,6 @@ export const endRule = (ruleId) => apiClient.post(`/tasks/rules/${id(ruleId)}/en
 
 // Calendar: occurrences of active repeats not created yet, for from..to (YYYY-MM-DD, up to 62 days).
 export const getUpcoming = (from, to) => apiClient.get('/tasks/upcoming', { params: { from, to } }).then(unwrap);
+
+// List view: the next not-yet-created occurrence of each repeat that has no open task.
+export const getNextUpcoming = () => apiClient.get('/tasks/next-upcoming').then(unwrap);

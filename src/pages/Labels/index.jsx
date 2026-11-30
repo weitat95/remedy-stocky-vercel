@@ -230,7 +230,7 @@ export default function Labels() {
       const have = rows.filter((r) => r.variantId).map((r) => r.variantId);
       await attachVariants(have);
       if (unresolved.length) await applyResolution(await resolveSkus(unresolved));
-      setToast('Re-checked against Shopify');
+      setToast('Refreshed from Shopify');
     } catch (err) {
       setToast(err.response?.data?.error || err.message);
     } finally {
@@ -285,11 +285,6 @@ export default function Labels() {
   // ── Output ────────────────────────────────────────────────────────────────
   const buildPdf = () => renderLabelsPdf(cfg, checks.printable.map((p) => ({ layout: p.layout, qty: p.qty })));
   const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '').replace(/^(\d{8})/, '$1-');
-  const openToPrint = () => {
-    const url = URL.createObjectURL(buildPdf().output('blob'));
-    window.open(url, '_blank');
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  };
   const download = () => buildPdf().save(`labels-${stamp()}.pdf`);
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -305,11 +300,10 @@ export default function Labels() {
       fullWidth
       title="Labels"
       subtitle="Print barcode labels from a CSV of SKU and quantity"
-      primaryAction={{ content: 'Open to print', onAction: openToPrint, disabled: !checks.ready }}
       secondaryActions={[
         { content: 'Download PDF', onAction: download, disabled: !checks.ready },
         { content: 'Import CSV', onAction: () => { setImportError(null); setImportOpen(true); } },
-        { content: 'Re-check', onAction: recheck, disabled: !rows.length || rechecking, loading: rechecking },
+        { content: 'Refresh', onAction: recheck, disabled: !rows.length || rechecking, loading: rechecking },
       ]}
     >
       <Layout>
@@ -332,7 +326,7 @@ export default function Labels() {
             )}
             {blockedCount > 0 && (
               <Banner tone="critical" title={`${blockedCount} row${blockedCount === 1 ? ' needs' : 's need'} fixing — nothing prints until every row is clean`}>
-                <Text as="p">Fix barcodes and prices in Shopify (links in the table), then press Re-check. Wrong quantities can be edited in the table; rows you don't want can be removed.</Text>
+                <Text as="p">Fix barcodes and prices in Shopify (links in the table), then press Refresh. Wrong quantities can be edited in the table; rows you don't want can be removed.</Text>
               </Banner>
             )}
             {allowNoPrice && checks.skippedRows.length > 0 && (

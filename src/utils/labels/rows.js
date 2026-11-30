@@ -67,7 +67,7 @@ export function checkRows(rows, cfg, measure, { allowNoPrice = false } = {}) {
         archived: `SKU "${row.sku}" belongs to an archived product`,
         multiple: `SKU "${row.sku}" matches more than one product — pick one`,
         pending: `Looking up "${row.sku}" in Shopify…`,
-        'lookup-failed': `Looking up "${row.sku}" failed — press Re-check`,
+        'lookup-failed': `Looking up "${row.sku}" failed — press Refresh`,
       }[row.resolution] || `SKU "${row.sku}" is not resolved`;
       issues.push(block((row.resolution || 'not-found').toUpperCase().replace(/-/g, '_'), msg));
     } else {

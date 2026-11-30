@@ -10,7 +10,7 @@ import { getMe } from '../../api/auth.js';
 import useOnlineStatus from '../../hooks/useOnlineStatus.js';
 import { getLocations } from '../../api/inventory.js';
 import {
-  getTasks, getTask, getTaskSummary, getAssignees, completeTask, uncompleteTask, reviewTask, unreviewTask,
+  getTasks, getNextUpcoming, getTask, getTaskSummary, getAssignees, completeTask, uncompleteTask, reviewTask, unreviewTask,
   dismissTask, deleteTask, updateTask,
 } from '../../api/tasks.js';
 import { todayStr, addDays, weekStart, formatDay, formatDateTime } from '../../utils/storeDate.js';
@@ -27,8 +27,9 @@ const STATUS = {
   reviewed: { label: 'Reviewed', tone: 'success' },
   done: { label: 'Done', tone: 'success' },
   dismissed: { label: 'Dismissed' },
+  upcoming: { label: 'Upcoming' },
 };
-const RANK = { overdue: 0, today: 1, todo: 1, review: 2, done: 3, reviewed: 3, dismissed: 4 };
+const RANK = { overdue: 0, today: 1, todo: 1, upcoming: 1.5, review: 2, done: 3, reviewed: 3, dismissed: 4 };
 const OPEN = ['todo', 'today', 'overdue'];
 
 const readDoneBy = () => { try { return localStorage.getItem(DONE_BY_KEY) || ''; } catch { return ''; } };
@@ -58,7 +59,13 @@ export default function Tasks() {
   const showAssigneeColumn = manager && boxWidth >= 900;
   const showTaskDate = manager && boxWidth >= 1000;
 
-  const { data: tasks = [], isLoading, error } = useQuery({ queryKey: ['tasks'], queryFn: () => getTasks(), refetchInterval: 60_000 });
+  const { data: realTasks = [], isLoading, error } = useQuery({ queryKey: ['tasks'], queryFn: () => getTasks(), refetchInterval: 60_000 });
+  const { data: nextUp = [] } = useQuery({ queryKey: ['tasks', 'next-upcoming'], queryFn: getNextUpcoming, refetchInterval: 60_000 });
+  // The next occurrence of a repeat whose current task is done: shown, but not created yet (nothing to tick).
+  const tasks = useMemo(() => [
+    ...realTasks,
+    ...nextUp.map((o) => ({ ...o, id: `up:${o.ruleId}|${o.dueDate}`, taskDate: o.appearsOn, status: 'upcoming', ruleId: o.ruleId, virtual: true, permissions: {} })),
+  ], [realTasks, nextUp]);
   const { data: summary } = useQuery({ queryKey: ['task-summary'], queryFn: getTaskSummary, refetchInterval: 60_000 });
   const { data: assignees = [] } = useQuery({ queryKey: ['task-assignees'], queryFn: getAssignees, enabled: manager });
   const { data: locRes } = useQuery({ queryKey: ['locations'], queryFn: getLocations, enabled: manager });
@@ -112,7 +119,7 @@ export default function Tasks() {
   const wkEnd = addDays(wkStart, 6);
   const tabs = [
     { id: 'week', content: 'This week', test: (t) => t.status === 'overdue' || (t.dueDate >= wkStart && t.dueDate <= wkEnd && t.status !== 'dismissed') },
-    { id: 'open', content: 'To do', test: (t) => OPEN.includes(t.status) },
+    { id: 'open', content: 'To do', test: (t) => OPEN.includes(t.status) || t.status === 'upcoming' },
     { id: 'overdue', content: 'Overdue', test: (t) => t.status === 'overdue' },
     ...(manager ? [{ id: 'review', content: 'Awaiting review', test: (t) => t.status === 'review' }] : []),
     { id: 'done', content: 'Done', test: (t) => ['done', 'reviewed', 'dismissed'].includes(t.status) },
@@ -183,7 +190,7 @@ export default function Tasks() {
 
   const titleBlock = (t) => (
     <BlockStack gap="050">
-      <Button variant="plain" textAlign="left" onClick={() => setDetailId(t.id)}>{t.title}</Button>
+      {t.virtual ? <Text variant="bodyMd" as="span" fontWeight="semibold">{t.title}</Text> : <Button variant="plain" textAlign="left" onClick={() => setDetailId(t.id)}>{t.title}</Button>}
       {manager && !showAssigneeColumn && <Text variant="bodySm" tone="subdued">{t.assigneeName}</Text>}
       {t.description && <Text variant="bodySm" tone="subdued" truncate>{t.description}</Text>}
       <InlineStack gap="100">
