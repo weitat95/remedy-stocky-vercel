@@ -4,7 +4,9 @@ import {
 } from '@shopify/polaris';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createTask, updateTask } from '../../api/tasks.js';
-import { todayStr, weekdayMon0, WEEKDAYS } from '../../utils/storeDate.js';
+import { todayStr, weekdayMon0, WEEKDAYS, formatDay } from '../../utils/storeDate.js';
+import { nextDueDates } from '../../utils/taskRecurrence.js';
+import { describeRule } from './ruleText.js';
 
 const REPEAT_OPTIONS = [
   { label: 'Does not repeat', value: 'none' },
@@ -45,10 +47,12 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   const editing = !!task;
   const [form, setForm] = useState(blank);
   const [error, setError] = useState(null);
+  const [tried, setTried] = useState(false); // inline errors show after the first Create / Save attempt
 
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setTried(false);
     setForm(task ? {
       ...blank(), title: task.title, description: task.description || '', assigneeId: task.assigneeId,
       locationId: task.locationId || '', dueDate: task.dueDate, needsReview: task.needsReview,
@@ -83,6 +87,32 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
     days: value === 'daily' ? ALL_DAYS : (f.repeat === 'daily' || f.repeat === 'none' ? [weekdayMon0(f.dueDate || todayStr())] : f.days),
   }));
   const toggleDay = (d, on) => setForm((f) => ({ ...f, days: on ? [...new Set([...f.days, d])].sort() : f.days.filter((x) => x !== d) }));
+
+  // The task date is the day it appears: today for a new task, fixed once it exists.
+  const taskDate = editing ? task.taskDate : todayStr();
+  const today = todayStr();
+  const dueError = !form.dueDate ? 'Choose a due date'
+    : (editing ? form.dueDate !== task.dueDate && form.dueDate < today : form.dueDate < taskDate) ? 'Due date can’t be before the task date.' : null;
+  const titleError = tried && !form.title.trim() ? 'Add a task title.' : null;
+  const assigneeError = tried && !form.assigneeId ? 'Choose who this is for.' : null;
+  const locationError = tried && locationOptions.length > 1 && !form.locationId ? 'Choose a location.' : null;
+
+  const rulePreview = useMemo(() => {
+    if (editing || form.repeat === 'none' || !form.dueDate) return null;
+    const rule = {
+      frequency: form.repeat, startDate: form.dueDate, leadDays: Number(form.leadDays), endType: form.endType,
+      daysOfWeek: form.repeat === 'monthly' ? [] : form.days, dayOfMonth: form.repeat === 'monthly' ? Number(form.dayOfMonth) : null,
+      endDate: form.endType === 'date' ? form.endDate : null, endCount: form.endType === 'count' ? Number(form.endCount) : null,
+    };
+    if (rule.frequency !== 'monthly' && !rule.daysOfWeek.length) return { summary: null, dates: [] };
+    return { summary: describeRule(rule), dates: nextDueDates(rule, 5) };
+  }, [editing, form]);
+
+  const submit = () => {
+    setTried(true);
+    if (!form.title.trim() || !form.assigneeId || dueError || (locationOptions.length > 1 && !form.locationId)) return;
+    save.mutate();
+  };
 
   const save = useMutation({
     mutationFn: () => {
@@ -125,19 +155,20 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   return (
     <Modal
       open={open} onClose={onClose} title={editing ? 'Edit task' : 'New task'}
-      primaryAction={{ content: editing ? 'Save changes' : 'Create task', onAction: () => save.mutate(), loading: save.isPending }}
+      primaryAction={{ content: editing ? 'Save changes' : 'Create task', onAction: submit, loading: save.isPending, disabled: !!dueError }}
       secondaryActions={[{ content: 'Cancel', onAction: onClose }]}
     >
       <Modal.Section>
         <BlockStack gap="300">
           {error && <Banner tone="critical">{error}</Banner>}
-          <TextField label="Title" value={form.title} onChange={set('title')} maxLength={80} showCharacterCount autoComplete="off" />
-          <TextField label="Description" value={form.description} onChange={set('description')} multiline={3} maxLength={500} autoComplete="off" />
-          <Select label="Assigned to" options={assigneeOptions} value={form.assigneeId} onChange={set('assigneeId')} />
+          <TextField label="Task date" value={formatDay(taskDate, today)} readOnly disabled autoComplete="off" helpText="The day this task appears on the list." />
+          <TextField label="Title" requiredIndicator value={form.title} onChange={set('title')} maxLength={80} showCharacterCount error={titleError} autoComplete="off" />
+          <TextField label="Description (optional)" value={form.description} onChange={set('description')} multiline={3} maxLength={500} showCharacterCount autoComplete="off" />
+          <Select label="Assigned to" requiredIndicator options={assigneeOptions} value={form.assigneeId} onChange={set('assigneeId')} error={assigneeError} />
           {locationOptions.length > 1 && (
-            <Select label="Location" options={[{ label: 'Choose a location…', value: '', disabled: true }, ...locationOptions]} value={form.locationId} onChange={set('locationId')} />
+            <Select label="Location" options={[{ label: 'Choose a location…', value: '', disabled: true }, ...locationOptions]} value={form.locationId} onChange={set('locationId')} error={locationError} />
           )}
-          <TextField label={!editing && form.repeat !== 'none' ? 'First due date' : 'Due date'} type="date" value={form.dueDate} onChange={set('dueDate')} autoComplete="off" />
+          <TextField label={!editing && form.repeat !== 'none' ? 'First due date' : 'Due date'} type="date" requiredIndicator value={form.dueDate} onChange={set('dueDate')} error={dueError} autoComplete="off" />
           <Checkbox label="Needs manager review" helpText="After it's ticked, a manager checks and approves it." checked={form.needsReview} onChange={set('needsReview')} />
 
           {editing && task.ruleId && (
@@ -169,6 +200,15 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
                   <Select label="Ends" options={END_OPTIONS} value={form.endType} onChange={set('endType')} />
                   {form.endType === 'date' && <TextField label="Last due date" type="date" value={form.endDate} onChange={set('endDate')} autoComplete="off" />}
                   {form.endType === 'count' && <TextField label="Number of times" type="number" min={1} max={1000} value={form.endCount} onChange={set('endCount')} autoComplete="off" />}
+                  {rulePreview && (
+                    <BlockStack gap="100">
+                      <Text variant="bodyMd" fontWeight="medium">Next due</Text>
+                      {rulePreview.summary && <Text variant="bodySm" tone="subdued">{rulePreview.summary}</Text>}
+                      {rulePreview.dates.length
+                        ? <Text variant="bodyMd">{rulePreview.dates.map((d) => formatDay(d, today)).join(' · ')}</Text>
+                        : <Text variant="bodyMd" tone="critical">No dates match — pick at least one day.</Text>}
+                    </BlockStack>
+                  )}
                 </>
               )}
             </>
