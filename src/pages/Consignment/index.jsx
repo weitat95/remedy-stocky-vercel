@@ -146,6 +146,9 @@ export default function Consignment() {
   const locations = locationsData?.data || [];
   const locName = (id) => (id ? locations.find((l) => l.id === id)?.name || id : 'All locations');
   const tfLabel = (v) => timeFrames.find((t) => t.value === v)?.label || v;
+  // "30 Nov 2026" / "1 Nov – 30 Nov 2026": the exact dates a time frame covers right now.
+  const fmtDay = (s, withYear) => new Date(`${s}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(withYear && { year: 'numeric' }), timeZone: 'UTC' });
+  const tfRange = (t) => (!t.from ? '' : t.from === t.to ? fmtDay(t.from, true) : `${fmtDay(t.from, t.from.slice(0, 4) !== t.to.slice(0, 4))} – ${fmtDay(t.to, true)}`);
 
   const saveMutation = useMutation({
     mutationFn: (f) => {
@@ -301,7 +304,8 @@ export default function Consignment() {
                   options={[{ label: 'All locations', value: '' }, ...locations.map((l) => ({ label: l.name, value: l.id }))]}
                   helpText="Filters the lines shown. Tier bands still use the vendor's total across all locations." />
                 <Select label="Reporting time frame" value={form.timeFrame} onChange={(v) => set({ timeFrame: v })}
-                  options={timeFrames.map((t) => ({ label: t.label, value: t.value }))} />
+                  options={timeFrames.map((t) => ({ label: `${t.label} (${tfRange(t)})`, value: t.value }))}
+                  helpText="Dates are as of today; the report uses the dates in force when it runs." />
               </BlockStack>
             </Modal.Section>
             <Modal.Section>
