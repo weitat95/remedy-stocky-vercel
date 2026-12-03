@@ -5,22 +5,14 @@ import {
 } from '@shopify/polaris';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getVendors } from '../../api/vendors.js';
+import { dateStr, num, describeMargin as describe } from '../../utils/vendorMargin.js';
+import { todayStr } from '../../utils/storeDate.js';
 import { getVendorMargins, saveVendorMargin, deleteVendorMargin, getTemplates } from '../../api/consignment.js';
 
 const EMPTY_FORM = {
   effectiveFrom: '', active: true, marginType: 'fixed', valueType: 'percent',
   rate: '', tiers: [{ from: '0', rate: '' }], promoMode: 'exclude',
 };
-
-const dateStr = (d) => String(d).slice(0, 10);
-const num = (n) => String(+Number(n).toFixed(4));
-
-function describe(row) {
-  if (!row.active) return 'Vendor inactive (discontinued)';
-  const unit = row.valueType === 'percent' ? '%' : ' RM/unit';
-  if (row.marginType === 'fixed') return `Fixed ${num(row.rate)}${unit}`;
-  return `Tiered: ${(row.tiers || []).map((t) => `≥ RM${num(t.from)} → ${num(t.rate)}${unit}`).join(', ')}`;
-}
 
 export default function VendorMargins() {
   const queryClient = useQueryClient();
@@ -42,7 +34,7 @@ export default function VendorMargins() {
     queryFn: () => getVendorMargins(),
   });
   const summary = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayStr();
     const byVendor = new Map();
     for (const r of allRows) {
       if (!byVendor.has(r.vendorId)) byVendor.set(r.vendorId, []);

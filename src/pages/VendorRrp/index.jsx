@@ -1,13 +1,15 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Page, Card, IndexTable, Text, Button, Banner, Spinner, Pagination, Box, Badge,
-  TextField, Select, InlineStack, BlockStack, Modal, Toast, EmptyState, Checkbox, Tooltip, Icon,
+  TextField, Select, InlineStack, BlockStack, Modal, Toast, Checkbox, Tooltip, Icon,
 } from '@shopify/polaris';
 import { QuestionCircleIcon } from '@shopify/polaris-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getProducts, importVariantMeta } from '../../api/products.js';
 import { getVendors, updateVendor } from '../../api/vendors.js';
-import { previewRrpFill, applyRrpFill, getVendorVariants } from '../../api/consignment.js';
+import { previewRrpFill, applyRrpFill, getVendorVariants, getVendorMargins } from '../../api/consignment.js';
+import { currentMargin, describeMargin } from '../../utils/vendorMargin.js';
+import { todayStr } from '../../utils/storeDate.js';
 import { parseCSV, downloadCSVFile } from '../../utils/csv.js';
 import SkuMatchModal from '../../components/SkuMatchModal.jsx';
 import ArchivedSkuModal from '../../components/ArchivedSkuModal.jsx';
@@ -52,6 +54,22 @@ export default function VendorRrp() {
     queryFn: () => getVendors(),
   });
   const vendor = vendors.find((v) => v.name === vendorName) || null;
+
+  // Summary of every vendor (default view): who has "Use cost-derived RRP" on, and the margin that fallback uses.
+  const { data: allMargins = [], isLoading: marginsLoading } = useQuery({
+    queryKey: ['vendor-margins', 'all'],
+    queryFn: () => getVendorMargins(),
+  });
+  const summary = useMemo(() => {
+    const today = todayStr();
+    return [...vendors]
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .map((v) => {
+        const margin = currentMargin(allMargins.filter((m) => m.vendorId === v.id), today);
+        const fixedPct = !!margin && margin.active && margin.marginType === 'fixed' && margin.valueType === 'percent';
+        return { vendor: v, margin, fallbackBroken: !!v.useCostDerivedRrp && !fixedPct };
+      });
+  }, [vendors, allMargins]);
 
   const PAGE_SIZE = 50;
   const [page, setPage] = useState(0);
@@ -220,7 +238,7 @@ export default function VendorRrp() {
   };
   const fillCount = fillPreview ? fillPreview.rows.filter((r) => r.willFill).length : 0;
 
-  const vendorOptions = [{ label: 'Select a vendor…', value: '' }, ...vendors.map((v) => ({ label: v.name, value: v.name }))];
+  const vendorOptions = [{ label: 'All vendors (summary)', value: '' }, ...vendors.map((v) => ({ label: v.name, value: v.name }))];
 
   return (
     <Page
@@ -263,7 +281,28 @@ export default function VendorRrp() {
 
         <Card padding="0">
           {!vendorName ? (
-            <EmptyState heading="Pick a vendor" image=""><p>Choose a vendor to view and edit its variants' RRP.</p></EmptyState>
+            <IndexTable
+              resourceName={{ singular: 'vendor', plural: 'vendors' }}
+              itemCount={summary.length}
+              loading={marginsLoading}
+              selectable={false}
+              headings={[
+                { title: 'Vendor' }, { title: 'Use cost-derived RRP' }, { title: 'Current margin (used by the fallback)' },
+              ]}
+            >
+              {summary.map(({ vendor: v, margin, fallbackBroken }, i) => (
+                <IndexTable.Row id={v.id} key={v.id} position={i} onClick={() => pickVendor(v.name)}>
+                  <IndexTable.Cell><Text as="span" fontWeight="semibold">{v.name}</Text></IndexTable.Cell>
+                  <IndexTable.Cell>
+                    <InlineStack gap="100">
+                      <Badge tone={v.useCostDerivedRrp ? 'success' : undefined}>{v.useCostDerivedRrp ? 'On' : 'Off'}</Badge>
+                      {fallbackBroken && <Badge tone="attention">Needs a fixed % margin</Badge>}
+                    </InlineStack>
+                  </IndexTable.Cell>
+                  <IndexTable.Cell>{margin ? describeMargin(margin) : <Text as="span" tone="subdued">Not set</Text>}</IndexTable.Cell>
+                </IndexTable.Row>
+              ))}
+            </IndexTable>
           ) : isLoading ? (
             <Box padding="800"><InlineStack align="center"><Spinner /></InlineStack></Box>
           ) : (

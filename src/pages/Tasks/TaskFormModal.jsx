@@ -32,6 +32,7 @@ const MONTH_DAYS = [
   { label: 'Last day of the month', value: '-1' },
 ];
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const MAX_PHOTOS = 5; // keep in step with MAX_PHOTOS in backend services/taskPhoto.js
 
 const blank = () => {
   const today = todayStr();
@@ -48,9 +49,8 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   const [form, setForm] = useState(blank);
   const [error, setError] = useState(null);
   const [tried, setTried] = useState(false); // inline errors show after the first Create / Save attempt
-  // Reference photo. photoKey: undefined = unchanged, null = removed, string = newly uploaded.
-  const [photoKey, setPhotoKey] = useState(undefined);
-  const [photoPreview, setPhotoPreview] = useState(null); // object URL of a just-chosen file
+  // Reference photos, in display order: { key, src, local } (local = object URL of a file chosen here).
+  const [photos, setPhotos] = useState([]);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef(null);
 
@@ -58,36 +58,43 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
     if (!open) return;
     setError(null);
     setTried(false);
-    setPhotoKey(undefined);
-    setPhotoPreview(null);
+    setPhotos(task ? (task.imageKeys || []).map((key, i) => ({ key, src: taskPhotoUrl(task, 'thumb', i) })) : []);
     setForm(task ? {
       ...blank(), title: task.title, description: task.description || '', assigneeId: task.assigneeId,
       locationId: task.locationId || '', dueDate: task.dueDate, needsReview: task.needsReview,
     } : blank());
   }, [open, task]);
 
-  useEffect(() => () => { if (photoPreview) URL.revokeObjectURL(photoPreview); }, [photoPreview]);
+  const photosRef = useRef(photos);
+  photosRef.current = photos;
+  useEffect(() => () => photosRef.current.forEach((p) => p.local && URL.revokeObjectURL(p.src)), []);
 
-  const chooseFile = async (e) => {
-    const file = e.target.files?.[0];
+  const chooseFiles = async (e) => {
+    const files = [...(e.target.files || [])];
     e.target.value = ''; // lets the same file be picked again
-    if (!file) return;
-    if (file.size > 10 * 1024 * 1024) { setError('Photo is too large (max 10 MB).'); return; }
-    setError(null);
+    if (!files.length) return;
+    const room = MAX_PHOTOS - photos.length;
+    setError(files.length > room ? `Only ${MAX_PHOTOS} photos per task. Added the first ${room}.` : null);
     setUploading(true);
     try {
-      const { imageKey } = await uploadTaskPhoto(file);
-      setPhotoKey(imageKey);
-      setPhotoPreview(URL.createObjectURL(file));
+      for (const file of files.slice(0, Math.max(room, 0))) {
+        if (file.size > 10 * 1024 * 1024) { setError(`${file.name} is too large (max 10 MB).`); continue; }
+        const { imageKey } = await uploadTaskPhoto(file);
+        setPhotos((ps) => [...ps, { key: imageKey, src: URL.createObjectURL(file), local: true }]);
+      }
     } catch (err) {
       setError(err.message || 'Photo upload failed');
     } finally {
       setUploading(false);
     }
   };
-  const removePhoto = () => { setPhotoKey(null); setPhotoPreview(null); };
-  // What the preview shows: the new file, else the task's saved photo (unless removed), else nothing.
-  const previewSrc = photoPreview || (editing && task.hasPhoto && photoKey === undefined ? taskPhotoUrl(task, 'thumb') : null);
+  const removePhoto = (key) => setPhotos((ps) => {
+    const gone = ps.find((p) => p.key === key);
+    if (gone?.local) URL.revokeObjectURL(gone.src);
+    return ps.filter((p) => p.key !== key);
+  });
+  const photoKeys = photos.map((p) => p.key);
+  const photosChanged = editing && photoKeys.join() !== (task.imageKeys || []).join();
 
   const set = useCallback((k) => (v) => setForm((f) => ({ ...f, [k]: v })), []);
 
@@ -153,7 +160,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
           body.assigneeId = form.assigneeId;
           if (form.locationId) body.locationId = form.locationId;
         }
-        if (photoKey !== undefined) body.imageKey = photoKey;
+        if (photosChanged) body.imageKeys = photoKeys;
         if (task.ruleId) body.scope = form.scope;
         return updateTask(task.id, body);
       }
@@ -161,7 +168,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
         title: form.title, description: form.description, assigneeId: form.assigneeId, dueDate: form.dueDate, needsReview: form.needsReview,
       };
       if (form.locationId) body.locationId = form.locationId;
-      if (photoKey) body.imageKey = photoKey; // a repeat copies it onto every task it makes
+      if (photoKeys.length) body.imageKeys = photoKeys; // a repeat copies them onto every task it makes
       if (form.repeat !== 'none') {
         body.repeat = {
           frequency: form.repeat, leadDays: Number(form.leadDays), endType: form.endType,
@@ -197,25 +204,25 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
           <TextField label="Title" requiredIndicator value={form.title} onChange={set('title')} maxLength={80} showCharacterCount error={titleError} autoComplete="off" />
           <TextField label="Description (optional)" value={form.description} onChange={set('description')} multiline={3} maxLength={500} showCharacterCount autoComplete="off" />
           <BlockStack gap="150">
-            <Text variant="bodyMd" as="span">Photo <Text as="span" tone="subdued">(recommended)</Text></Text>
-            {uploading ? (
-              <InlineStack gap="200" blockAlign="center"><Spinner size="small" accessibilityLabel="Uploading photo" /><Text tone="subdued">Uploading…</Text></InlineStack>
-            ) : previewSrc ? (
-              <InlineStack gap="300" blockAlign="center" wrap={false}>
-                <img src={previewSrc} alt="Attached photo preview" width={96} height={96} style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--p-color-border)' }} />
-                <InlineStack gap="200">
-                  <Button onClick={() => fileRef.current?.click()}>Replace</Button>
-                  <Button tone="critical" variant="plain" onClick={removePhoto}>Remove</Button>
-                </InlineStack>
-              </InlineStack>
-            ) : (
-              <InlineStack gap="300" blockAlign="center">
-                <Button onClick={() => fileRef.current?.click()}>Choose photo</Button>
-                <Text variant="bodySm" tone="subdued">Take a photo or upload one · JPG, PNG or WebP · up to 10 MB</Text>
+            <Text variant="bodyMd" as="span">Photos <Text as="span" tone="subdued">(recommended, up to {MAX_PHOTOS})</Text></Text>
+            {photos.length > 0 && (
+              <InlineStack gap="300">
+                {photos.map((p, i) => (
+                  <BlockStack key={p.key} gap="100" inlineAlign="center">
+                    <img src={p.src} alt={`Attached photo ${i + 1}`} width={96} height={96} style={{ width: 96, height: 96, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--p-color-border)' }} />
+                    <Button tone="critical" variant="plain" onClick={() => removePhoto(p.key)} accessibilityLabel={`Remove photo ${i + 1}`}>Remove</Button>
+                  </BlockStack>
+                ))}
               </InlineStack>
             )}
-            <input ref={fileRef} type="file" accept="image/*" onChange={chooseFile} hidden />
-            {!editing && form.repeat !== 'none' && <Text variant="bodySm" tone="subdued">For repeats, the photo is copied onto every task in the series.</Text>}
+            <InlineStack gap="300" blockAlign="center">
+              {uploading
+                ? <><Spinner size="small" accessibilityLabel="Uploading photo" /><Text tone="subdued">Uploading…</Text></>
+                : photos.length < MAX_PHOTOS && <Button onClick={() => fileRef.current?.click()}>{photos.length ? 'Add another photo' : 'Choose photos'}</Button>}
+              {!photos.length && !uploading && <Text variant="bodySm" tone="subdued">Take a photo or upload · JPG, PNG or WebP · up to 10 MB each</Text>}
+            </InlineStack>
+            <input ref={fileRef} type="file" accept="image/*" multiple onChange={chooseFiles} hidden />
+            {!editing && form.repeat !== 'none' && <Text variant="bodySm" tone="subdued">For repeats, the photos are copied onto every task in the series.</Text>}
           </BlockStack>
           <Select label="Assigned to" requiredIndicator options={assigneeOptions} value={form.assigneeId} onChange={set('assigneeId')} error={assigneeError} />
           {locationOptions.length > 1 && (
