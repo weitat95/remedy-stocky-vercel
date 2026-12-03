@@ -17,6 +17,7 @@ import { todayStr, addDays, weekStart, formatDay, formatDateTime } from '../../u
 import TaskFormModal from './TaskFormModal.jsx';
 import RepeatsModal from './RepeatsModal.jsx';
 import CalendarView from './CalendarView.jsx';
+import { PhotoThumb, PhotoLightbox } from './TaskPhoto.jsx';
 
 const DONE_BY_KEY = 'tasksDoneBy';
 const STATUS = {
@@ -90,6 +91,7 @@ export default function Tasks() {
   const [confirm, setConfirm] = useState(null);       // { kind: 'dismiss'|'delete', task }
   const [detailId, setDetailId] = useState(null);
   const [menuFor, setMenuFor] = useState(null);
+  const [photoTask, setPhotoTask] = useState(null);   // task whose photo is open full size
 
   const refresh = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['tasks'] });
@@ -228,7 +230,10 @@ export default function Tasks() {
   const cards = rows.map((t) => (
     <Box key={t.id} padding="400" borderBlockEndWidth="025" borderColor="border">
       <BlockStack gap="300">
-        {titleBlock(t)}
+        <InlineStack gap="300" blockAlign="start" wrap={false}>
+          <PhotoThumb task={t} onOpen={setPhotoTask} />
+          <div style={{ minWidth: 0, flex: 1 }}>{titleBlock(t)}</div>
+        </InlineStack>
         <InlineStack gap="300" blockAlign="start" wrap>
           {dueText(t)}
           {statusCell(t)}
@@ -240,6 +245,7 @@ export default function Tasks() {
 
   const tableRows = rows.map((t, i) => (
     <IndexTable.Row id={t.id} key={t.id} position={i}>
+      <IndexTable.Cell><PhotoThumb task={t} onOpen={setPhotoTask} /></IndexTable.Cell>
       <IndexTable.Cell>{titleBlock(t)}</IndexTable.Cell>
       {showTaskDate && <IndexTable.Cell>{formatDay(t.taskDate, today)}</IndexTable.Cell>}
       <IndexTable.Cell>{dueText(t)}</IndexTable.Cell>
@@ -249,7 +255,7 @@ export default function Tasks() {
     </IndexTable.Row>
   ));
 
-  const headings = [{ title: 'Task' }, ...(showTaskDate ? [{ title: 'Task date' }] : []), { title: 'Due' }, ...(showAssigneeColumn ? [{ title: 'Assigned to' }] : []), { title: 'Status' }, { title: '' }];
+  const headings = [{ title: 'Photo' }, { title: 'Task' }, ...(showTaskDate ? [{ title: 'Task date' }] : []), { title: 'Due' }, ...(showAssigneeColumn ? [{ title: 'Assigned to' }] : []), { title: 'Status' }, { title: '' }];
   const confirmTask = confirm?.task;
   const fullToday = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${today}T00:00:00Z`));
   const openCount = tasks.filter((t) => OPEN.includes(t.status)).length;
@@ -377,6 +383,9 @@ export default function Tasks() {
         <Modal.Section>
           {detail.isLoading || !detail.data ? <Spinner accessibilityLabel="Loading" /> : (
             <BlockStack gap="300">
+              {detail.data.hasPhoto && (
+                <PhotoThumb task={detail.data} onOpen={() => setPhotoTask(detail.data)} />
+              )}
               {detail.data.description && <Text as="p">{detail.data.description}</Text>}
               <Text variant="bodySm" tone="subdued">
                 Due {formatDay(detail.data.dueDate, today)} · Assigned to {detail.data.assigneeName} · Created by {detail.data.createdByName}
@@ -393,6 +402,8 @@ export default function Tasks() {
           )}
         </Modal.Section>
       </Modal>
+
+      <PhotoLightbox task={photoTask} onClose={() => setPhotoTask(null)} />
 
       {manager && (
         <>

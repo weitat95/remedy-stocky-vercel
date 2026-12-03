@@ -20,6 +20,16 @@ export const reviewTask = (taskId) => apiClient.post(`/tasks/${id(taskId)}/revie
 export const unreviewTask = (taskId) => apiClient.post(`/tasks/${id(taskId)}/unreview`).then(unwrap);
 export const dismissTask = (taskId) => apiClient.post(`/tasks/${id(taskId)}/dismiss`).then(unwrap);
 
+// Reference photo. Upload first (returns { imageKey }), then send the key with createTask / updateTask
+// (imageKey: null removes it). The <img> URL is stable per task; v busts the cache after a replace.
+export const uploadTaskPhoto = (file) => {
+  const form = new FormData();
+  form.append('file', file);
+  return apiClient.post('/tasks/photo', form, { headers: { 'Content-Type': 'multipart/form-data' } }).then(unwrap);
+};
+export const taskPhotoUrl = (task, size = 'thumb') =>
+  `${apiClient.defaults.baseURL}/tasks/${id(task.id)}/photo?size=${size}&v=${task.photoVersion || ''}`;
+
 export const getRules = () => apiClient.get('/tasks/rules').then(unwrap);
 export const pauseRule = (ruleId) => apiClient.post(`/tasks/rules/${id(ruleId)}/pause`).then(unwrap);
 export const resumeRule = (ruleId) => apiClient.post(`/tasks/rules/${id(ruleId)}/resume`).then(unwrap);
