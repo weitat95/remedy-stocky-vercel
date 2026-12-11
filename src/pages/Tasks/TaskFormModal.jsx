@@ -5,7 +5,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createTask, updateTask, uploadTaskPhoto, taskPhotoUrl } from '../../api/tasks.js';
 import { todayStr, weekdayMon0, WEEKDAYS, formatDay } from '../../utils/storeDate.js';
-import { nextDueDates } from '../../utils/taskRecurrence.js';
+import { nextDueDates, occursOn } from '../../utils/taskRecurrence.js';
 import { describeRule } from './ruleText.js';
 
 const REPEAT_OPTIONS = [
@@ -123,6 +123,15 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
     ...f, repeat: value,
     days: value === 'daily' ? ALL_DAYS : (f.repeat === 'daily' || f.repeat === 'none' ? [weekdayMon0(f.dueDate || todayStr())] : f.days),
   }));
+  // The first due date must itself be an occurrence, or no task is made for it. When it moves, carry a
+  // single chosen weekday (or the matching day of month) along with it.
+  const setDueDate = (v) => setForm((f) => {
+    const next = { ...f, dueDate: v };
+    if (editing || f.repeat === 'none' || !v || !f.dueDate) return next;
+    if (['weekly', 'biweekly'].includes(f.repeat) && f.days.length === 1 && f.days[0] === weekdayMon0(f.dueDate)) next.days = [weekdayMon0(v)];
+    if (f.repeat === 'monthly' && f.dayOfMonth === String(Number(f.dueDate.slice(8))) && Number(v.slice(8)) <= 28) next.dayOfMonth = String(Number(v.slice(8)));
+    return next;
+  });
   const toggleDay = (d, on) => setForm((f) => ({ ...f, days: on ? [...new Set([...f.days, d])].sort() : f.days.filter((x) => x !== d) }));
 
   // The task date is the day it appears: today for a new task, fixed once it exists.
@@ -141,13 +150,16 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
       daysOfWeek: form.repeat === 'monthly' ? [] : form.days, dayOfMonth: form.repeat === 'monthly' ? Number(form.dayOfMonth) : null,
       endDate: form.endType === 'date' ? form.endDate : null, endCount: form.endType === 'count' ? Number(form.endCount) : null,
     };
-    if (rule.frequency !== 'monthly' && !rule.daysOfWeek.length) return { summary: null, dates: [] };
-    return { summary: describeRule(rule), dates: nextDueDates(rule, 5) };
+    if (rule.frequency !== 'monthly' && !rule.daysOfWeek.length) return { summary: null, dates: [], firstMatches: true };
+    return { summary: describeRule(rule), dates: nextDueDates(rule, 5), firstMatches: occursOn({ ...rule, endType: 'never' }, rule.startDate) };
   }, [editing, form]);
+
+  const firstDueError = rulePreview && !rulePreview.firstMatches
+    ? `${formatDay(form.dueDate, today)} isn't one of the repeat days. Change the first due date or the days.` : null;
 
   const submit = () => {
     setTried(true);
-    if (!form.title.trim() || !form.assigneeId || dueError || (locationOptions.length > 1 && !form.locationId)) return;
+    if (!form.title.trim() || !form.assigneeId || dueError || firstDueError || (locationOptions.length > 1 && !form.locationId)) return;
     save.mutate();
   };
 
@@ -183,7 +195,14 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['task-summary'] });
       queryClient.invalidateQueries({ queryKey: ['task-rules'] });
-      onSaved(editing ? 'Task updated' : res?.rule ? 'Repeating task created' : 'Task created');
+      let msg = editing ? 'Task updated' : res?.rule ? 'Repeating task created' : 'Task created';
+      if (!editing && res?.rule && !res.created && rulePreview?.dates[0]) {
+        const lead = Number(form.leadDays) || 0;
+        const first = rulePreview.dates[0];
+        const appears = new Date(Date.parse(`${first}T00:00:00Z`) - lead * 86400000).toISOString().slice(0, 10);
+        msg = `Repeat created. First task due ${formatDay(first, today)}${lead ? `, appears ${formatDay(appears, today)}` : ''}. See To do.`;
+      }
+      onSaved(msg);
       onClose();
     },
     onError: (e) => setError(e.message || 'Save failed'),
@@ -194,7 +213,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   return (
     <Modal
       open={open} onClose={onClose} title={editing ? 'Edit task' : 'New task'}
-      primaryAction={{ content: editing ? 'Save changes' : 'Create task', onAction: submit, loading: save.isPending, disabled: !!dueError || uploading }}
+      primaryAction={{ content: editing ? 'Save changes' : 'Create task', onAction: submit, loading: save.isPending, disabled: !!dueError || !!firstDueError || uploading }}
       secondaryActions={[{ content: 'Cancel', onAction: onClose }]}
     >
       <Modal.Section>
@@ -228,7 +247,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
           {locationOptions.length > 1 && (
             <Select label="Location" options={[{ label: 'Choose a location…', value: '', disabled: true }, ...locationOptions]} value={form.locationId} onChange={set('locationId')} error={locationError} />
           )}
-          <TextField label={!editing && form.repeat !== 'none' ? 'First due date' : 'Due date'} type="date" requiredIndicator value={form.dueDate} onChange={set('dueDate')} error={dueError} autoComplete="off" />
+          <TextField label={!editing && form.repeat !== 'none' ? 'First due date' : 'Due date'} type="date" requiredIndicator value={form.dueDate} onChange={setDueDate} error={dueError || firstDueError} autoComplete="off" />
           <Checkbox label="Needs manager review" helpText="After it's ticked, a manager checks and approves it." checked={form.needsReview} onChange={set('needsReview')} />
 
           {editing && task.ruleId && (

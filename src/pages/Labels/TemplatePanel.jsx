@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Card, BlockStack, InlineStack, FormLayout, Select, TextField, Checkbox, Button, Text, RangeSlider, Badge, Divider,
+  Card, BlockStack, InlineStack, FormLayout, Select, TextField, Checkbox, Button, Text, RangeSlider, Badge, Divider, Collapsible,
 } from '@shopify/polaris';
 import NumberField from './NumberField.jsx';
 import { BUILT_IN_PRESETS, CUSTOM_PRESET_KEY } from '../../utils/labels/presets.js';
@@ -20,6 +20,7 @@ export default function TemplatePanel({
   cfg, setCfg, templates, selectedId, onSelectTemplate, templateName, setTemplateName,
   makeDefault, setMakeDefault, dirty, saving, onSave, onSaveAsNew, onDelete, onFitBarcode, fitMessage,
 }) {
+  const [advancedOpen, setAdvancedOpen] = useState(false); // barcode fine-tuning, rarely needed
   const patch = (section, obj) => setCfg((c) => ({ ...c, [section]: { ...c[section], ...obj } }));
   const selected = templates.find((t) => t.id === selectedId) || null;
 
@@ -120,20 +121,29 @@ export default function TemplatePanel({
             <Button onClick={onFitBarcode}>Fit barcode</Button>
             {fitMessage && <Text as="span" tone="subdued" variant="bodySm">{fitMessage}</Text>}
           </InlineStack>
-          <FormLayout.Group condensed>
-            <NumberField label="Bar height" suffix="mm" value={cfg.barcode.heightMm} min={2} max={100} step={0.5} onChange={(v) => patch('barcode', { heightMm: v })} />
-            <NumberField label="Bar width (module)" suffix="mm" value={cfg.barcode.moduleMm} min={0.05} max={2} step={0.025}
-              helpText="Snapped to whole printer dots" onChange={(v) => patch('barcode', { moduleMm: v })} />
-          </FormLayout.Group>
-          <FormLayout.Group condensed>
-            <NumberField label="Printer resolution" suffix="dpi" value={cfg.printerDpi} min={72} max={1200} step={1} onChange={(v) => setCfg((c) => ({ ...c, printerDpi: v }))} />
-            <NumberField label="Quiet zone" suffix="bars" value={cfg.barcode.quietModules} min={0} max={20} step={1} onChange={(v) => patch('barcode', { quietModules: Math.round(v) })} />
-          </FormLayout.Group>
-          <NumberField label="Bar shrink" suffix="dots" value={cfg.barcode.barShrinkDots ?? 0} min={0} max={4} step={1}
-            helpText="Each bar this many printer dots thinner, each gap this many wider — stops thin bars merging. Needs bars of 3+ dots (bar width 0.375 mm or more); bars never go below 2 dots."
-            onChange={(v) => patch('barcode', { barShrinkDots: Math.round(v) })} />
           <Checkbox label="Print the barcode number under the bars" checked={cfg.number.on} onChange={(v) => patch('number', { on: v })} />
           {cfg.number.on && <NumberField label="Number size" suffix="pt" value={cfg.number.size} min={2} max={60} step={0.5} onChange={(v) => patch('number', { size: v })} />}
+          <InlineStack>
+            <Button variant="plain" disclosure={advancedOpen ? 'up' : 'down'} onClick={() => setAdvancedOpen((o) => !o)} ariaExpanded={advancedOpen} ariaControls="barcode-advanced">
+              {advancedOpen ? 'Hide advanced settings' : 'Advanced settings'}
+            </Button>
+          </InlineStack>
+          <Collapsible id="barcode-advanced" open={advancedOpen}>
+            <BlockStack gap="300">
+              <FormLayout.Group condensed>
+                <NumberField label="Bar height" suffix="mm" value={cfg.barcode.heightMm} min={2} max={100} step={0.5} onChange={(v) => patch('barcode', { heightMm: v })} />
+                <NumberField label="Bar width (module)" suffix="mm" value={cfg.barcode.moduleMm} min={0.05} max={2} step={0.025}
+                  helpText="Snapped to whole printer dots" onChange={(v) => patch('barcode', { moduleMm: v })} />
+              </FormLayout.Group>
+              <FormLayout.Group condensed>
+                <NumberField label="Printer resolution" suffix="dpi" value={cfg.printerDpi} min={72} max={1200} step={1} onChange={(v) => setCfg((c) => ({ ...c, printerDpi: v }))} />
+                <NumberField label="Quiet zone" suffix="bars" value={cfg.barcode.quietModules} min={0} max={20} step={1} onChange={(v) => patch('barcode', { quietModules: Math.round(v) })} />
+              </FormLayout.Group>
+              <NumberField label="Bar shrink" suffix="dots" value={cfg.barcode.barShrinkDots ?? 0} min={0} max={4} step={1}
+                helpText="Each bar this many printer dots thinner, each gap this many wider — stops thin bars merging. Needs bars of 3+ dots (bar width 0.375 mm or more); bars never go below 2 dots."
+                onChange={(v) => patch('barcode', { barShrinkDots: Math.round(v) })} />
+            </BlockStack>
+          </Collapsible>
         </BlockStack>
       </Card>
 

@@ -3,7 +3,7 @@ import {
   Page, Card, ButtonGroup, Icon, IndexTable, Text, Badge, Button, Banner, Modal, TextField, Select, Toast,
   BlockStack, InlineStack, Popover, ActionList, Box, Spinner, useBreakpoints,
 } from '@shopify/polaris';
-import { MenuHorizontalIcon, SearchIcon, AlertTriangleIcon } from '@shopify/polaris-icons';
+import { MenuHorizontalIcon, SearchIcon, AlertTriangleIcon, RefreshIcon } from '@shopify/polaris-icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { getMe } from '../../api/auth.js';
@@ -98,6 +98,16 @@ export default function Tasks() {
     queryClient.invalidateQueries({ queryKey: ['tasks'] });
     queryClient.invalidateQueries({ queryKey: ['task-summary'] });
   }, [queryClient]);
+  // Manual reload of everything on this page (list, upcoming, calendar, counts) without a page refresh.
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshAll = () => {
+    setRefreshing(true);
+    Promise.all([
+      queryClient.refetchQueries({ queryKey: ['tasks'], type: 'active' }),
+      queryClient.refetchQueries({ queryKey: ['task-summary'], type: 'active' }),
+      queryClient.invalidateQueries({ queryKey: ['task'] }),
+    ]).finally(() => setRefreshing(false));
+  };
   const onError = (e) => { setToast({ message: e.message || 'That did not save', error: true }); refresh(); };
 
   const act = useMutation({
@@ -121,10 +131,11 @@ export default function Tasks() {
   const wkStart = weekStart(today);
   const wkEnd = addDays(wkStart, 6);
   const tabs = [
-    { id: 'week', content: 'This week', test: (t) => t.status === 'overdue' || (t.dueDate >= wkStart && t.dueDate <= wkEnd && t.status !== 'dismissed') },
+    // A brand-new repeat's first occurrence shows here even when it is weeks away, so it is never invisible.
+    { id: 'week', content: 'This week', test: (t) => t.status === 'overdue' || (t.status === 'upcoming' && t.first) || (t.dueDate >= wkStart && t.dueDate <= wkEnd && t.status !== 'dismissed') },
     { id: 'open', content: 'To do', test: (t) => OPEN.includes(t.status) || t.status === 'upcoming' },
     { id: 'overdue', content: 'Overdue', test: (t) => t.status === 'overdue' },
-    ...(manager ? [{ id: 'review', content: 'Awaiting review', test: (t) => t.status === 'review' }] : []),
+    { id: 'review', content: 'Awaiting review', test: (t) => t.status === 'review' },
     { id: 'done', content: 'Done', test: (t) => ['done', 'reviewed', 'dismissed'].includes(t.status) },
     { id: 'all', content: 'All', test: () => true },
   ];
@@ -285,14 +296,15 @@ export default function Tasks() {
               action={{ content: 'Show them', onAction: () => setTab(tabs.findIndex((x) => x.id === 'review')) }}
             />
           )}
-          {manager && (
-            <InlineStack align="end">
+          <InlineStack align="end" gap="200">
+            <Button icon={RefreshIcon} onClick={refreshAll} loading={refreshing} accessibilityLabel="Refresh tasks">Refresh</Button>
+            {manager && (
               <ButtonGroup variant="segmented">
                 <Button pressed={!calendar} onClick={() => setView('list')}>List</Button>
                 <Button pressed={calendar} onClick={() => setView('calendar')}>Calendar</Button>
               </ButtonGroup>
-            </InlineStack>
-          )}
+            )}
+          </InlineStack>
           {calendar ? (
             <CalendarView
               today={today} smDown={smDown} assignees={assignees} assigneeFilter={assigneeFilter}

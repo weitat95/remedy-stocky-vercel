@@ -10,6 +10,7 @@ import {
   getTemplates, createTemplate, updateTemplate, deleteTemplate, previewTemplate, exportTemplate,
   sendTemplateNow, getTemplateRuns, exportRun,
 } from '../../api/consignment.js';
+import { groupReportLines, sumInventory } from '../../utils/consignmentGroup.js';
 
 const EMPTY = {
   reportName: '', vendorId: '', locationId: '', timeFrame: 'last_month',
@@ -39,35 +40,25 @@ function describeMargin(s) {
   return `Tiered (${s.tiers.map((t) => `≥ RM${t.from} → ${t.rate}${unit}`).join(', ')})`;
 }
 
-// Lines grouped by fulfilling location, a subtotal per group, then a grand total.
+const HEADINGS = ['Vendor', 'Product', 'SKU', 'RRP', 'Net Quantity Sold', 'Inventory Quantity', 'Net sales', 'Payable'];
+// Headings wrap (narrow numeric columns); body rows never wrap (DataTable cells are nowrap).
+const wrapHeading = (h) => <span style={{ display: 'inline-block', whiteSpace: 'normal', maxWidth: 90 }}>{h}</span>;
+const qtyOrDash = (v) => (v == null ? '—' : v);
+
+// Same layout as the PDF/Excel: per location (heading on top), one row per SKU, subtotal, grand total.
 function buildRows(report) {
   const rows = [];
-  const groups = new Map();
-  for (const l of report.lines) {
-    if (!groups.has(l.locationName)) groups.set(l.locationName, []);
-    groups.get(l.locationName).push(l);
-  }
   const bold = (v) => <Text as="span" fontWeight="semibold">{v}</Text>;
-  const blank = (n) => Array(n).fill('');
-  const COLS = 13;
-  for (const [loc, lines] of groups) {
-    rows.push([bold(loc), ...blank(COLS - 1)]);
-    let q = 0; let n = 0; let m = 0; let p = 0;
-    for (const l of lines) {
-      q += l.quantity; n += l.netSales; m += l.margin; p += l.payable;
-      rows.push([
-        l.orderDate, l.orderName, l.locationName, l.vendor, l.productTitle, l.variantTitle, l.sku || '—',
-        <>{rm(l.rrp)}{l.rrpDerived && <> <Badge tone="attention">from cost</Badge></>}</>,
-        l.quantity,
-        l.inventoryQty ?? '—',
-        <>{rm(l.netSales)}{l.discountRatio != null && l.discountRatio < 1 && <Text as="span" tone="subdued"> ({Math.round(l.discountRatio * 100)}%)</Text>}</>,
-        rm(l.margin), rm(l.payable),
-      ]);
+  const groups = groupReportLines(report.lines);
+  for (const g of groups) {
+    rows.push([<Text as="span" variant="headingSm">Location: {g.name}</Text>, ...Array(HEADINGS.length - 1).fill('')]);
+    for (const it of g.items) {
+      rows.push([it.vendor, it.productTitle, it.sku || '—', rm(it.rrp), it.quantity, qtyOrDash(it.inventoryQty), rm(it.netSales), rm(it.payable)]);
     }
-    rows.push([bold(`Subtotal ${loc}`), ...blank(7), bold(q), '', bold(rm(n)), bold(rm(m)), bold(rm(p))]);
+    rows.push([bold(`Subtotal ${g.name}`), '', '', '', bold(g.quantity), bold(qtyOrDash(g.inventoryQty)), bold(rm(g.netSales)), bold(rm(g.payable))]);
   }
   const t = report.totals;
-  rows.push([bold('TOTAL'), ...blank(7), bold(t.quantity), '', bold(rm(t.netSales)), bold(rm(t.margin)), bold(rm(t.payable))]);
+  rows.push([bold('TOTAL'), '', '', '', bold(t.quantity), bold(qtyOrDash(sumInventory(groups))), bold(rm(t.netSales)), bold(rm(t.payable))]);
   return rows;
 }
 
@@ -91,7 +82,7 @@ function PreviewBody({ report, locationName }) {
           </BlockStack>
         </Banner>
       )}
-      {report.derivedRrp && <Banner tone="warning">Some rows use an RRP derived from unit cost (marked "from cost").</Banner>}
+      {report.derivedRrp && <Banner tone="warning">Some SKUs use an RRP derived from unit cost (no RRP stored). This is shown only here, not in the report sent to the vendor.</Banner>}
       {report.warnings.length > 0 && <Banner tone="warning">{report.warnings.map((w) => <Text as="p" key={w}>{w}</Text>)}</Banner>}
       <Card>
         <BlockStack gap="200">
@@ -105,9 +96,9 @@ function PreviewBody({ report, locationName }) {
           <InlineStack gap="600" wrap>
             <BlockStack><Text as="span" tone="subdued">Total sales (RRP)</Text><Text as="span" variant="headingMd">{fig(t.netSales)}</Text></BlockStack>
             <BlockStack><Text as="span" tone="subdued">Band reached</Text><Text as="span" variant="headingMd">{report.band && report.calculable ? `≥ RM${report.band.from} → ${report.band.rate}${report.setting.valueType === 'percent' ? '%' : ' RM/unit'}` : 'Fixed'}</Text></BlockStack>
-            <BlockStack><Text as="span" tone="subdued">Margin</Text><Text as="span" variant="headingMd">{fig(t.margin)}</Text></BlockStack>
             <BlockStack><Text as="span" tone="subdued">Payable to vendor</Text><Text as="span" variant="headingMd">{fig(t.payable)}</Text></BlockStack>
           </InlineStack>
+          <Text as="p" fontWeight="semibold">Note: Please provide separate invoices per location.</Text>
           {report.band && report.calculable && <Text as="p" tone="subdued">Band is picked from the vendor-wide total of RM {rm(report.vendorTotalSales)} across all locations{report.provisional ? ' (month-to-date)' : ''}.</Text>}
         </BlockStack>
       </Card>
@@ -116,8 +107,8 @@ function PreviewBody({ report, locationName }) {
       ) : (
         <Card padding="0">
           <DataTable
-            columnContentTypes={['text', 'text', 'text', 'text', 'text', 'text', 'text', 'numeric', 'numeric', 'numeric', 'numeric', 'numeric', 'numeric']}
-            headings={['Date', 'Order', 'Location', 'Vendor', 'Product', 'Variant', 'SKU', 'RRP', 'Net Quantity Sold', 'Inventory Quantity', 'Net sales', 'Margin', 'Payable']}
+            columnContentTypes={['text', 'text', 'text', 'numeric', 'numeric', 'numeric', 'numeric', 'numeric']}
+            headings={HEADINGS.map(wrapHeading)}
             rows={rows}
             hideScrollIndicator
           />
