@@ -221,7 +221,7 @@ export default function Consignment() {
       primaryAction={{ content: 'New template', onAction: openNew }}>
       <BlockStack gap="400">
         {!emailConfigured && (
-          <Banner tone="warning">Email isn't configured on the backend (RESEND_API_KEY / RESEND_FROM_EMAIL). Scheduled and manual sends will fail until it is.</Banner>
+          <Banner tone="warning">Email isn't configured on the backend (MAIL_FROM, plus SES_REGION for SES or RESEND_API_KEY for Resend). Scheduled and manual sends will fail until it is.</Banner>
         )}
         {sendResult && (
           <Banner
