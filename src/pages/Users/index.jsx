@@ -10,6 +10,7 @@ import { getLocations } from '../../api/inventory.js';
 const ROLE_OPTIONS = [
   { label: 'Retail (tasks only)', value: 'retail' },
   { label: 'Manager', value: 'manager' },
+  { label: 'Back office (all locations: tasks, inventory, transfers, reports)', value: 'backoffice' },
   { label: 'Admin', value: 'admin' },
 ];
 const KIND_OPTIONS = [
@@ -74,7 +75,7 @@ export default function Users() {
     onError: (err) => setFormError(err.message || 'Save failed'),
   });
 
-  const needsLocation = form.role !== 'admin' || form.kind === 'store';
+  const needsLocation = !['admin', 'backoffice'].includes(form.role) || form.kind === 'store';
 
   const rows = users.map((u, index) => (
     <IndexTable.Row id={u.id} key={u.id} position={index} onClick={() => openEdit(u)}>

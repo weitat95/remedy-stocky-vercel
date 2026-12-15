@@ -40,7 +40,8 @@ export default function Tasks() {
   const queryClient = useQueryClient();
   const online = useOnlineStatus();
   const { data: session } = useQuery({ queryKey: ['auth-me'], queryFn: getMe, staleTime: Infinity });
-  const manager = session?.role === 'admin' || session?.role === 'manager';
+  // Anyone who manages tasks (creates, edits, reviews): admin and backoffice everywhere, manager at their locations.
+  const manager = ['admin', 'backoffice', 'manager'].includes(session?.role);
   const today = todayStr();
   // Phones get one card per task (Polaris's condensed table). Mid widths (iPad portrait) fold the
   // assignee into the task cell so the action buttons are never pushed off the edge.
@@ -116,13 +117,15 @@ export default function Tasks() {
     onError,
   });
 
-  const startDone = (task) => { setDoneBy(readDoneBy()); setNote(''); setDoneFor(task); };
+  // A PT task asks for the PT's name instead (prefilled if the manager set it; not remembered on the device).
+  const startDone = (task) => { setDoneBy(task.ptAssignable ? task.ptName || '' : readDoneBy()); setNote(''); setDoneFor(task); };
   const confirmDone = () => {
     const task = doneFor;
     const name = doneBy.trim();
-    if (name) saveDoneBy(name);
+    if (name && !task.ptAssignable) saveDoneBy(name);
     setDoneFor(null);
-    act.mutate({ fn: completeTask, task, body: { doneBy: name, note }, done: 'Marked done' });
+    const body = { doneBy: name, note, ...(task.ptAssignable && { ptName: name }) };
+    act.mutate({ fn: completeTask, task, body, done: 'Marked done' });
   };
 
   const detail = useQuery({ queryKey: ['task', detailId], queryFn: () => getTask(detailId), enabled: !!detailId });
@@ -193,7 +196,7 @@ export default function Tasks() {
             <ActionList items={[
               p.canEdit && { content: 'Edit', onAction: () => openEdit(t) },
               p.canDismiss && { content: 'Dismiss', onAction: () => { setMenuFor(null); setConfirm({ kind: 'dismiss', task: t }); } },
-              p.canEdit && !t.ruleId && { content: 'Delete', destructive: true, onAction: () => { setMenuFor(null); setConfirm({ kind: 'delete', task: t }); } },
+              p.canEdit && !t.ruleId && !t.completedAt && { content: 'Delete', destructive: true, onAction: () => { setMenuFor(null); setConfirm({ kind: 'delete', task: t }); } },
             ].filter(Boolean)}
             />
           </Popover>
@@ -210,6 +213,7 @@ export default function Tasks() {
       <InlineStack gap="100">
         {t.ruleId && <Badge size="small">Repeats</Badge>}
         {t.needsReview && <Badge size="small" tone="info">Needs review</Badge>}
+        {t.ptAssignable && <Badge size="small" tone="magic">{t.ptName ? `PT: ${t.ptName}` : 'PT'}</Badge>}
       </InlineStack>
     </BlockStack>
   );
@@ -227,7 +231,7 @@ export default function Tasks() {
   const assigneeCell = (t) => {
     if (!t.permissions.canEdit) return t.assigneeName;
     const opts = assignees
-      .filter((a) => a.role === 'admin' || !t.locationId || a.locationIds.includes(t.locationId))
+      .filter((a) => ['admin', 'backoffice'].includes(a.role) || !t.locationId || a.locationIds.includes(t.locationId))
       .map((a) => ({ label: a.displayName || a.username, value: a.id }));
     if (!opts.some((o) => o.value === t.assigneeId)) opts.unshift({ label: t.assigneeName, value: t.assigneeId });
     return (
@@ -364,7 +368,9 @@ export default function Tasks() {
         <Modal.Section>
           <BlockStack gap="300">
             <Text variant="bodyMd" fontWeight="semibold">{doneFor?.title}</Text>
-            <TextField label="Who did this?" value={doneBy} onChange={setDoneBy} autoComplete="off" maxLength={80} helpText="Your name, so the team knows who to ask. We'll remember it on this device." />
+            {doneFor?.ptAssignable
+              ? <TextField label="PT name" value={doneBy} onChange={setDoneBy} autoComplete="off" maxLength={60} helpText="The part-timer who did this task." />
+              : <TextField label="Who did this?" value={doneBy} onChange={setDoneBy} autoComplete="off" maxLength={80} helpText="Your name, so the team knows who to ask. We'll remember it on this device." />}
             <TextField label="Note (optional)" value={note} onChange={setNote} multiline={2} maxLength={500} autoComplete="off" />
           </BlockStack>
         </Modal.Section>
@@ -401,6 +407,7 @@ export default function Tasks() {
               <Text variant="bodySm" tone="subdued">
                 Due {formatDay(detail.data.dueDate, today)} · Assigned to {detail.data.assigneeName} · Created by {detail.data.createdByName}
               </Text>
+              {detail.data.ptAssignable && <Text as="p">PT: {detail.data.ptName || <Text as="span" tone="subdued">not set yet</Text>}</Text>}
               {detail.data.completionNote && <Text as="p">Note: {detail.data.completionNote}</Text>}
               <Text variant="headingSm" as="h3">History</Text>
               {detail.data.events.length === 0 && <Text tone="subdued">No activity yet.</Text>}

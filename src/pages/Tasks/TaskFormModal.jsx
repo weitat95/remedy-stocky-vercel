@@ -38,6 +38,7 @@ const blank = () => {
   const today = todayStr();
   return {
     title: '', description: '', assigneeId: '', locationId: '', dueDate: today, needsReview: false,
+    ptAssignable: false, ptName: '',
     repeat: 'none', days: [weekdayMon0(today)], dayOfMonth: '1', leadDays: '0',
     endType: 'never', endDate: '', endCount: '10', scope: 'this',
   };
@@ -62,6 +63,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
     setForm(task ? {
       ...blank(), title: task.title, description: task.description || '', assigneeId: task.assigneeId,
       locationId: task.locationId || '', dueDate: task.dueDate, needsReview: task.needsReview,
+      ptAssignable: !!task.ptAssignable, ptName: task.ptName || '',
     } : blank());
   }, [open, task]);
 
@@ -108,7 +110,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   const chosen = assignees.find((u) => u.id === form.assigneeId);
   const locationOptions = useMemo(() => {
     if (!chosen) return [];
-    const mine = session.role === 'admin' ? chosen.locationIds : chosen.locationIds.filter((l) => (session.locationIds || []).includes(l));
+    const mine = ['admin', 'backoffice'].includes(session.role) ? chosen.locationIds : chosen.locationIds.filter((l) => (session.locationIds || []).includes(l));
     return mine.map((id) => ({ label: locations.find((l) => l.id === id)?.name || id, value: id }));
   }, [chosen, locations, session]);
 
@@ -137,8 +139,11 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   // The task date is the day it appears: today for a new task, fixed once it exists.
   const taskDate = editing ? task.taskDate : todayStr();
   const today = todayStr();
+  // Admin may correct any task, finished ones and past due dates included (the server allows it too).
+  const adminEdit = editing && session.role === 'admin';
+  const finished = editing && !!(task.completedAt || task.dismissedAt);
   const dueError = !form.dueDate ? 'Choose a due date'
-    : (editing ? form.dueDate !== task.dueDate && form.dueDate < today : form.dueDate < taskDate) ? 'Due date can’t be before the task date.' : null;
+    : (editing ? !adminEdit && form.dueDate !== task.dueDate && form.dueDate < today : form.dueDate < taskDate) ? 'Due date can’t be before the task date.' : null;
   const titleError = tried && !form.title.trim() ? 'Add a task title.' : null;
   const assigneeError = tried && !form.assigneeId ? 'Choose who this is for.' : null;
   const locationError = tried && locationOptions.length > 1 && !form.locationId ? 'Choose a location.' : null;
@@ -166,7 +171,10 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
   const save = useMutation({
     mutationFn: () => {
       if (editing) {
-        const body = { title: form.title, description: form.description, needsReview: form.needsReview };
+        const body = {
+          title: form.title, description: form.description, needsReview: form.needsReview,
+          ptAssignable: form.ptAssignable, ptName: form.ptAssignable ? form.ptName : '',
+        };
         if (form.dueDate !== task.dueDate) body.dueDate = form.dueDate; // unchanged past dates would be rejected
         if (form.assigneeId !== task.assigneeId || form.locationId !== (task.locationId || '')) {
           body.assigneeId = form.assigneeId;
@@ -178,6 +186,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
       }
       const body = {
         title: form.title, description: form.description, assigneeId: form.assigneeId, dueDate: form.dueDate, needsReview: form.needsReview,
+        ptAssignable: form.ptAssignable, ...(form.ptAssignable && form.ptName.trim() && { ptName: form.ptName }),
       };
       if (form.locationId) body.locationId = form.locationId;
       if (photoKeys.length) body.imageKeys = photoKeys; // a repeat copies them onto every task it makes
@@ -219,6 +228,7 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
       <Modal.Section>
         <BlockStack gap="300">
           {error && <Banner tone="critical">{error}</Banner>}
+          {finished && <Banner tone="info">This task is finished. Your changes keep its done and review status as they are.</Banner>}
           <TextField label="Task date" value={formatDay(taskDate, today)} readOnly disabled autoComplete="off" helpText="The day this task appears on the list." />
           <TextField label="Title" requiredIndicator value={form.title} onChange={set('title')} maxLength={80} showCharacterCount error={titleError} autoComplete="off" />
           <TextField label="Description (optional)" value={form.description} onChange={set('description')} multiline={3} maxLength={500} showCharacterCount autoComplete="off" />
@@ -248,7 +258,12 @@ export default function TaskFormModal({ open, onClose, task, assignees, location
             <Select label="Location" options={[{ label: 'Choose a location…', value: '', disabled: true }, ...locationOptions]} value={form.locationId} onChange={set('locationId')} error={locationError} />
           )}
           <TextField label={!editing && form.repeat !== 'none' ? 'First due date' : 'Due date'} type="date" requiredIndicator value={form.dueDate} onChange={setDueDate} error={dueError || firstDueError} autoComplete="off" />
-          <Checkbox label="Needs manager review" helpText="After it's ticked, a manager checks and approves it." checked={form.needsReview} onChange={set('needsReview')} />
+          <Checkbox label="Needs review" helpText="After it's ticked, a manager or back office checks and approves it." checked={form.needsReview} onChange={set('needsReview')} />
+          <Checkbox label="A part-timer (PT) can do this" helpText="PTs have no login. Note which PT it's given to; it can also be filled in when the task is ticked." checked={form.ptAssignable} onChange={set('ptAssignable')} />
+          {form.ptAssignable && (
+            <TextField label="PT name (optional)" value={form.ptName} onChange={set('ptName')} maxLength={60} autoComplete="off"
+              helpText={!editing && form.repeat !== 'none' ? 'Copied onto every task in the series; change it per task later.' : undefined} />
+          )}
 
           {editing && task.ruleId && (
             <ChoiceList

@@ -423,7 +423,11 @@ export default function App() {
   ].map((i) => ({ ...i, onClick: () => navigate(i.url), selected: is(i.url) }));
   const limitedNavigationMarkup = (
     <Navigation location={location.pathname}>
-      <Navigation.Section items={session?.role === 'manager' ? limitedItems : limitedItems.slice(0, 1)} />
+      <Navigation.Section items={
+        session?.role === 'manager' ? limitedItems
+          : session?.role === 'backoffice' ? limitedItems.filter((i) => i.url !== '/orders')
+            : limitedItems.slice(0, 1)
+      } />
     </Navigation>
   );
 
@@ -503,9 +507,9 @@ export default function App() {
           </>
         ) : (
           <>
-            {session.role === 'manager' && (
+            {(session.role === 'manager' || session.role === 'backoffice') && (
               <>
-                <Route path="/orders" element={<Orders />} />
+                {session.role === 'manager' && <Route path="/orders" element={<Orders />} />}
                 <Route path="/inventory/products" element={<Products />} />
                 <Route path="/inventory/max-quantity" element={<MaxQuantity />} />
                 <Route path="/inventory/labels" element={<Labels />} />
