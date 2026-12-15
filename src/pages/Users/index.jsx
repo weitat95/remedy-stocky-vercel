@@ -18,7 +18,7 @@ const KIND_OPTIONS = [
   { label: 'Store (shared login for one location)', value: 'store' },
 ];
 const emptyForm = {
-  username: '', displayName: '', role: 'retail', kind: 'person', active: true, locationIds: [], password: '',
+  username: '', displayName: '', email: '', role: 'retail', kind: 'person', active: true, locationIds: [], password: '',
 };
 
 export default function Users() {
@@ -54,7 +54,7 @@ export default function Users() {
   const openCreate = () => { setEditing(null); setForm(emptyForm); setFormError(null); setModalOpen(true); };
   const openEdit = (u) => {
     setEditing(u);
-    setForm({ ...emptyForm, username: u.username, displayName: u.displayName || '', role: u.role, kind: u.kind, active: u.active, locationIds: u.locationIds });
+    setForm({ ...emptyForm, username: u.username, displayName: u.displayName || '', email: u.email || '', role: u.role, kind: u.kind, active: u.active, locationIds: u.locationIds });
     setFormError(null);
     setModalOpen(true);
   };
@@ -62,7 +62,7 @@ export default function Users() {
   const saveMutation = useMutation({
     mutationFn: () => {
       const base = {
-        displayName: form.displayName, role: form.role, kind: form.kind, active: form.active, locationIds: form.locationIds,
+        displayName: form.displayName, email: form.email, role: form.role, kind: form.kind, active: form.active, locationIds: form.locationIds,
       };
       if (editing) return updateUser(editing.id, form.password ? { ...base, password: form.password } : base);
       return createUser({ ...base, username: form.username, password: form.password });
@@ -82,6 +82,7 @@ export default function Users() {
       <IndexTable.Cell>
         <Text variant="bodyMd" fontWeight="semibold">{u.displayName || u.username}</Text>
         {u.displayName && <Text variant="bodySm" tone="subdued">{u.username}</Text>}
+        {u.email && <Text variant="bodySm" tone="subdued">{u.email}</Text>}
       </IndexTable.Cell>
       <IndexTable.Cell>{u.role}</IndexTable.Cell>
       <IndexTable.Cell>{u.kind === 'store' ? 'Store' : 'Person'}</IndexTable.Cell>
@@ -139,6 +140,8 @@ export default function Users() {
               disabled={!!editing} helpText="Lower case. 3–40 characters: letters, numbers, . _ -"
             />
             <TextField label="Display name" value={form.displayName} onChange={setField('displayName')} autoComplete="off" />
+            <TextField label="Email (optional)" type="email" value={form.email} onChange={setField('email')} autoComplete="off"
+              helpText="Task reminders: every morning at 8:00, a list of overdue tasks and tasks due today or tomorrow. Managers also get their locations' overdue and due-today tasks; back office gets every location's. Leave blank for no reminders." />
             <Select label="Type" options={KIND_OPTIONS} value={form.kind} onChange={setKind} />
             <Select label="Role" options={ROLE_OPTIONS} value={form.role} onChange={setField('role')} disabled={form.kind === 'store'} />
             {needsLocation && (
