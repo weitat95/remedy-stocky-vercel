@@ -21,3 +21,10 @@ export async function deleteDevice(deviceId) {
   const res = await apiClient.delete(`/devices/${encodeURIComponent(deviceId)}`);
   return res.data.data;
 }
+
+// GET /devices/status → { reachable, offlineAfterSec, devices: [{ deviceId, shopName, lastSeenAt, status }] }
+// status: 'online' | 'offline' | 'unknown'. Only active devices with "Alert if offline > 2h" ticked.
+export async function getDeviceStatus() {
+  const res = await apiClient.get('/devices/status');
+  return res.data.data;
+}

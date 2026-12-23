@@ -13,6 +13,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { getPurchaseOrders } from '../../api/purchaseOrders.js';
 import { getReorderReport } from '../../api/reports.js';
+import DeviceStatusCard from './DeviceStatusCard.jsx';
 
 export default function Dashboard() {
   const { data: purchaseOrders = [] } = useQuery({
@@ -83,6 +84,10 @@ export default function Dashboard() {
               </Card>
             </InlineStack>
           </BlockStack>
+        </Layout.Section>
+
+        <Layout.Section>
+          <DeviceStatusCard />
         </Layout.Section>
 
         <Layout.Section>
